@@ -101,6 +101,9 @@ PREDICATE_SITES = {
     # has marked what it admits, so the predicate refuses an SSM request here. The
     # router that serves the recorded port still refuses by listener first.
     "apps/pane_ports.py": 1,
+    # The connected-computer consent route: owner, then this predicate, so a
+    # tunnelled or SSM-forwarded page cannot start a share of this computer.
+    "connected_computers/local_routes.py": 1,
     "dashboard/file_api/desktop.py": 1,
     "dashboard/handlers/core.py": 2,
     "dashboard/handlers/external_terminal.py": 1,

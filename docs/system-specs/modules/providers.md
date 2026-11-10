@@ -386,7 +386,7 @@ teammate's chat must not reach another person's computer before ownership checks
 A connected computer (the user's own local machine, behind a feature flag that
 is off by default) reuses `WorkspaceRelay` and the bridge unchanged; only the
 link differs. The local machine dials OUT one WebSocket per grant through the
-Remote Crew SSH local forward (its connector), and the
+Remote Crew SSH local forward (`connected_computers/connector.py`), and the
 gateway multiplexes tool servers over it as channels
 (`connected_computers/protocol.py`: JSON text frames, `MAX_FRAME_BYTES` 64 KiB,
 data pieces of at most 32 KiB, a 1 MiB credit window per channel and direction,
@@ -394,7 +394,10 @@ data pieces of at most 32 KiB, a 1 MiB credit window per channel and direction,
 channel per chat, counted by session key, so one chat's servers never use up
 another chat's room on the same computer; and `MAX_CONNECTION_CHANNELS = 4 *
 MAX_CHANNELS` per connection across its chats, a memory bound since each
-channel may hold up to its 1 MiB window unread). The native dialog offers at most `MAX_EXPOSED_MCP`
+channel may hold up to its 1 MiB window unread). The connector enforces that
+same `MAX_CONNECTION_CHANNELS` bound across the whole connection. Per-chat
+limits are enforced on the gateway: the unchanged `open` frame carries no chat
+identity. The native dialog offers at most `MAX_EXPOSED_MCP`
 servers too; its cross-language contract test pins that equality. The gateway names only a channel kind
 (`workspace` or `mcp:<exposed name>`), never a path, argv or environment, and
 any unknown op or field is refused. Unlike `wire`, there is no resend and no
@@ -644,13 +647,19 @@ macOS and Windows have no plan and refuse with that reason
 (`confinement.plan_for_this_machine`).
 
 `self_test` runs once per grant per controller, before its first connector
-start, and refuses the computer unless a fixed probe, run once unconfined (the control) and once confined, answers as a
+start, and refuses the computer unless the standalone `confinement_probe.py`
+entry point, run once unconfined (the control) and once confined, answers as a
 fence does against witnesses created for that check: a file, a folder and a
 unix socket outside the root (an abstract one), a symlink in the root pointing
 out, a loopback TCP listener, and the session keyring (a read-only `keyctl(KEYCTL_GET_KEYRING_ID)`, number from `confinement.keyctl_number`).
-The control must reach every witness, except the keyring, which a host whose own
-seccomp refuses `keyctl` (a container's) cannot reach and so has none to protect;
-the confined run must read and write the root, write a file in its own scratch
+The control must reach every non-link witness, except the keyring, which a host whose own
+seccomp refuses `keyctl` (a container's) cannot reach and so has none to protect.
+Both runs refuse the symlink witness through no-follow opens: it checks probe I/O
+safety, not sandbox symlink traversal. Probe files live inside a fresh random
+subdirectory of the shared root, with independent random leaf names. Creation
+uses exclusive no-follow opens; reads and directory listings also refuse links
+at every traversed component. Cleanup uses symlink-safe directory removal.
+The confined run must read and write the root, write a file in its own scratch
 through `TMPDIR` (`scratch_write`), reach the TCP listener, and reach no other
 witness (`judge_self_test`). The reason names the probe that failed. The
 self-test goes through the same `wrap` as every connector child. A self-test
@@ -658,6 +667,200 @@ cancelled midway (a revoke, a shutdown) leaves nothing behind: the
 witnesses are prepared through `run_owned`, so ones a worker finishes after the
 cancel are released, and a probe still running is killed and reaped before the
 witnesses go. Pinned by `test_connected_computers_confinement.py`.
+`test_connected_computers_real_sandbox.py` runs the actual `self_test` and an
+outside-root write attempt through the real LinuxPlan, bubblewrap and seccomp.
+It uses the existing `userns_available()` guard and is explicitly selected by
+CI's `backend-test-sandbox` (Backend Tests (namespace sandbox)) lane, which
+installs the Ubuntu bubblewrap package. A capable lane without bubblewrap fails
+instead of silently skipping this proof.
+
+#### Connected computers local grants, protection and Off
+
+Both consent paths capture bounded immutable connection coordinates when approval
+starts: the displayed name and instance id, SSH target, command and ports,
+connection method, SSM target/run-as/AWS selection and chaining coordinates.
+The native describe path refuses changed coordinates rather than relabeling an
+existing approval. Redemption re-resolves and compares them before enrollment,
+including after acquiring the pair lock, and uses a detached snapshot for the
+SSH call. A mismatch refuses the consent and requires fresh approval; it never
+enrolls the replacement connection. The grant persists those same bounded
+coordinates, as does any queued remote revoke. Before renewal sends its saved
+credential or a reconnect dials, the controller re-resolves and compares the
+record with that persisted approval, then uses a detached snapshot. A mismatch
+or a legacy grant without coordinates ends the grant's connector with a fresh-consent
+instruction, without sending a credential or starting a replacement connection.
+Queued forgets also withhold their remote operation on a mismatch. An enrollment
+rollback uses the original detached approved target, not a fresh registry lookup.
+Credential replacement retains the approval; it never adopts newly edited coordinates.
+
+Enrollment replies include their remote record generation (`cgen`), persisted on
+the grant and copied into each pending forget, including rollback without a saved
+grant. Renewal carries its issued generation forward. Every SSH forget sends that
+retired generation with the device id and fingerprint. The remote
+`DeviceRegistry.forget_enrollment` compares all three and revokes in one existing
+vault compare-and-swap transaction; a competing enrollment causes the comparison
+to run again against the new record. A stale or duplicate request succeeds as
+`already replaced` without changing the replacement. Missing, malformed or zero
+legacy generations take the same safe no-op path: no guessed current generation
+is ever used to revoke. The local queue can acknowledge that success; the old
+local grant is already revoked. Remote device management's explicit Disconnect
+and Remove remain current-record owner actions.
+
+Both the local sender and remote gateway must carry this version for scoped
+cleanup. An older remote CLI ignores the generation field and is unsafe for this
+race, so upgrade the remote first; no client-side lock substitutes for its atomic
+comparison. The connector WebSocket protocol is unchanged.
+
+Switch reads used for revocation distinguish unknown from Off. The loader records
+`_read_degraded_sections` separately from the sticky `degraded_sections` set;
+the live watcher carries that read's provenance even while retaining older valid
+values during a file tear. A degraded
+`dashboard` or `dashboard.feature_previews` section, this read's unreadable
+base/overlay flags, or an exception from the Shared Crew authority yields
+`local_switch = None`; unrelated sticky degraded sections and historical whole-file
+markers do not disable the preview or suppress a real Off. New work still fails closed.
+The config-change hook and desktop watcher revoke only on authoritative `False`.
+An unknown-to-Off transition revokes even though its previous snapshot was unreadable;
+unknown-to-On recovery starts the controller and reconciles saved grants without
+running the revoking off-to-on sweep. The desktop watcher resumes reconciliation
+on that same transition. Unchanged
+known-off snapshots remain a no-op, preserving flag-off parity.
+An unknown new read keeps the watcher running and does not revoke saved grants.
+
+The shared LOCAL grant mutation methods emit one credential-free SEL permission
+event after their successful vault update, outside CAS retry callbacks. They cover
+share, local revoke, Off and reset. Entry points carry the HTTP request subject,
+`cli` or `desktop-host` through the operation; background work without a known
+actor uses `connected_computers`. The remote registry emits no shared audit:
+remote HTTP Disconnect/Remove retains its request-aware `_audit_end`, and remote
+CLI enrollment, revoke, remove and scoped forget emit once with caller `cli`.
+Local HTTP success-only duplicates are removed; request middleware and
+refusal/consent-handshake audits remain separate event kinds. Events contain
+operation/outcome and bounded resource ids or counts, never root paths,
+coordinates, fingerprints, credentials or keys.
+Audit submission is best-effort with a warning on failure; a committed revoke
+is never undone because its audit sink failed.
+
+The local grant document (`local_store.py`, one entry of the local file vault)
+holds no secret in the clear. The vault's own key is a file beside it, so the
+vault alone is not OS-backed. Each grant's connector credential and peer key,
+and the install key, are AES-GCM sealed under a 32-byte data key the OS keeps
+(`protected_store.py`), with the field name and grant id as associated data, so
+a sealed value moved to another field or grant does not open. The document
+records only the key's id. The OS store is the Linux Secret Service
+(`secret-tool`, resolved from fixed system folders with
+`trusted_system_bin_quiet`, never `PATH`, the key on stdin); one item per data home
+(`account_for`). Key initialization holds `connected-computers-key.lock` in that
+same data home through the OS save and vault key-id write. Each caller opens its
+own descriptor through `platform_compat`, excluding both sibling threads and
+other processes, and re-reads both stores under the lock before making a key.
+The lock is separate from the vault's write lock, which the key-id write takes.
+Every save is read back. No tool, no session bus, a locked or
+silent keyring (30 s), any other platform (macOS and Windows included) is
+`ProtectionUnavailable`: a consent is refused before any SSH enrollment (redeem
+answers 503 `protection_unavailable`, the desktop host's share the same), a renewal
+is not stored, and a connector does not start. Nothing falls back to plaintext.
+An empty key lookup while a key id and sealed values exist is also
+`ProtectionUnavailable`: a dismissed Secret Service unlock can return exit 1
+with empty stdout/stderr, indistinguishable from an absent item. The controller
+preserves the grant and retries; it never replaces the key or marks the grant
+ended. A different returned key is `SealBroken` while sealed values exist and
+is never silently replaced. For a genuinely lost key, `kirocrew
+connected-computer reset-protection` (interactive) revokes every grant and drops
+the sealed values, after which the next consent makes a new install key, so each
+remote gateway sees a new computer. A plaintext install key from an earlier
+build is sealed in place (same fingerprint, so the same device id); a plaintext
+credential is never used. The install fingerprint is stored beside the sealed
+key: it is not a secret, and a remote revoke needs it with the keyring locked.
+
+Status, revoke and the local Off read and write metadata only and need no OS
+store. A local Off (`revoke_all`, from the gateway or the CLI) revokes every
+active grant, bumps `off_generation` and queues one remote revoke per
+(instance, device) pair (`pending_forget`) in ONE vault write. A consent
+redeemed across an Off from any process is refused in the write that would add
+its grant (`add(expect_off_generation=)`, `TurnedOff`, 409 `turned_off`), and its
+remote enrollment is undone or queued. The generation compared is the one read
+when the consent BEGAN, before its native dialog opened
+(`share.read_off_generation`: at mint for the gateway route, at `describe` for
+the desktop host), so an Off made by the CLI while a dialog is open, which
+cannot clear the gateway's in-memory consents, still refuses that grant. The gateway then stops each connector
+within `controller.STOP_BOUND_SECS` (10 s) before any remote call; the CLI waits
+`RECONCILE_SECS + STOP_BOUND_SECS` for a running gateway to do so. Only then is
+each remote told (`drain_pending_forgets`, under `pair_lock`, which a consent's
+enrollment also holds). An unreachable remote keeps its entry, retried with
+back-off (60 s doubling to 1 h, the exponent capped so a long-failing entry
+never overflows, at most 64 kept) by the reconcile loop; the
+grant stays revoked and nothing re-enrolls it. A fresh consent for the same pair
+drops that pair's stale entry, since its enrollment already moved the device's
+`cgen` and refused the old credential there. Pinned by
+`test_connected_computers_protected.py`.
+
+A gateway started with the switch off does nothing for this feature: no
+controller, no vault read, no task (`disable.start_if_enabled` reads the live
+snapshot only). Started with it on, it starts the controller and keeps every
+saved share, so a restart does not end sharing. If the admitted startup's
+second switch read is authoritative `False`, it revokes before starting any
+controller; if it is unknown, it preserves grants and starts nothing. A failed
+revocation keeps direct reconciliation blocked until startup settles successfully.
+Recovering an unknown read is not an off-to-on transition.
+The revoke of shares an Off left
+behind while no gateway ran here happens when the switch is turned ON
+(`disable._start_local`): a live off-to-on transition runs the same persisted Off
+(`controller.off()`, remote revokes queued) before the controller starts, since
+no share can have been made under a switch that was off. The one case this does
+not reach is a switch turned off and back on while no gateway ran here at all.
+A re-enable waits for a startup still in flight; direct reconciles from consent
+redemption wait too. If that startup fails, starts stay blocked until a
+successful one. Startup and config-change tasks are joined before shutdown
+stops the controller, so none can start it after cleanup.
+
+There is one active grant per remote gateway: `add` revokes an active grant
+with the same instance id OR the same `gateway_id`, because two local entries
+for one gateway (a local-gateway Remote Crew row and a desktop `desktop-<port>`
+connection, say) share one device record there, and the newer enrollment ended
+the older credential. A queued revoke of that same device on that gateway is
+dropped, whichever entry queued it.
+
+The controller's registry lookups for connection, renewal and pending remote
+revokes run in worker threads: waiting on the registry lock never blocks the
+local event loop.
+
+A terminal outcome ends a grant's connector for good: an authenticated
+refusal in `protocol.TERMINAL_REFUSALS`, a renewal the remote refused with such a
+code or that answered as another gateway or device, confinement unavailable
+(`ConfinementUnavailable` from the plan or `self_test`, and an `OSError` while
+preparing or spawning the self-test, shown by its type only), or sealed values
+that do not open (`SealBroken`). `LocalController._end` records it in `_ended`
+and on the grant itself (`Grant.ended`, `LocalGrantStore.set_ended`, a metadata
+write that needs no OS store), and `reconcile` starts no grant carrying it, so
+neither this process nor a restarted gateway or desktop host re-runs the
+self-test or redials. A failed write stays in `LocalController._unsaved`, is
+retried by every reconcile while the grant stays stopped, and the state reads
+`... (not yet saved)` until it lands. It clears only when the grant stops being active (revoked,
+or replaced by a new consent, which is a new grant id). A self-test that passed
+is cached per grant for the controller's life (`LocalController._tested`), so a
+redial never runs it again. A remote refusal leaves the local grant active, so
+the card keeps its Stop sharing.
+Pinned by `test_connected_computers_protected.py` and
+`test_connected_computers_state.py`.
+
+A narrowing made by ANOTHER local process (the CLI's Off, the other controller
+host) reaches an already-open channel at its next input: the connector re-reads
+the local switch and the grant before forwarding each `data` frame
+(`Connector._may_work`) and, when either says no, ends the socket, which stops
+every process tree it started. The reconcile loop (`RECONCILE_SECS`) remains the
+bound for a command that is already running. Pinned by
+`test_connected_computers_completion.py`.
+
+A removed device record is terminal: later revoke or remove requests retain the
+same tombstone and credential generation. Neither fresh enrollment nor renewal
+can reactivate it (`devices.DeviceRegistry._set_status`).
+
+The desktop app holds no key of its own. Its local controller
+(`connected_computers/desktop_host.py`) is the same Python process type the
+gateway runs, so it uses these same adapters; an
+Electron `safeStorage` key would be a second key holder the gateway cannot
+read, and is not used.
 
 #### Connected computers behaviors
 
@@ -677,6 +880,10 @@ per-connection channel bounds and bounded stop I/O),
 `test/test_connected_computers_admission.py` (disable sweeps during admission),
 `test/test_connected_computers_flag.py` (flag-off parity) and
 `test/test_connected_computers_routes.py` (route registration loads no connector code).
+Additional tests: `test/test_connected_computers_behaviors.py` (B03, B04, B05, B08, B14, old
+providers), `test/test_connected_computers_mcp_filter.py` (B14 tools turned off locally),
+`test/test_connected_computers_flag_http.py` (crafted requests while off) and
+`test/test_connected_computers_flag.py` (flag-off parity).
 
 | Scenario | Decided by |
 |---|---|
