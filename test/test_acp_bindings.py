@@ -51,7 +51,7 @@ _MEMBERS: dict[str, tuple[str, object, str, str]] = {
     "__init__": ("function", False, "f9df55c15d04", "acp"),
     "_abc_impl": ("data", False, "", ""),
     "_advertised_effort_levels": ("function", False, "93b23ca4342b", "acp_model_effort"),
-    "_apply_effort_overlay": ("function", False, "66550c0d40fa", "acp_cli_overlay"),
+    "_apply_effort_overlay": ("function", False, "d074d59d8bcc", "acp_cli_overlay"),
     "_apply_initial_effort": ("function", True, "b60c5fea256e", "acp_model_effort"),
     "_apply_tool_search_overlay": ("function", False, "b60c5fea256e", "acp_cli_overlay"),
     "_bind_unbound_effort": ("function", True, "b60c5fea256e", "acp_model_effort"),

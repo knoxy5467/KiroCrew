@@ -372,6 +372,16 @@ async def api_chat_slot_reasoning_effort(request: web.Request) -> web.Response:
                 else:
                     _updated_live = await provider.clear_effort(every_model=True)
             except Exception as exc:
+                if getattr(exc, "overlay_refused", False) is True:
+                    # The workspace cli.json refuses every write, pick or clear,
+                    # and kiro-cli reads effort only from it: a reset would start
+                    # on the file's level while the slot showed this one.
+                    logger.warning(
+                        "Slot %s effort change refused by the workspace overlay: %s", name, exc
+                    )
+                    return web.json_response(
+                        {"error": str(exc), "code": "effort_overlay_refused"}, status=400
+                    )
                 if provider.switches_by_relaunch is True or (
                     effort and getattr(exc, "command_refused", False) is True
                 ):
