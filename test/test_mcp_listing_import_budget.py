@@ -81,11 +81,17 @@ FORBIDDEN_BEFORE_THE_LIST = (
 #: root asks, reads the relay switch through ``remote_control.hosting`` (a stdlib-only
 #: leaf), since an unset ``tunnel.relay_enabled`` hosts only with a team key or a
 #: workload identity; the module count rose by that one file and nothing else loads.
+#: Raised by 1 again for all four servers: the git/tar self-target floor is its own owner
+#: module, ``kiro_crew.security.argv_floor_git_tar``, and ``argv_floor`` imports every owner
+#: when ``kiro_crew.security`` loads so that a patch through the facade reaches each holder
+#: of a name. The security package loads before the list, so the owner cannot move behind it.
+#: Raised by 1 again for all four: the line-cap split of that floor moved its tar grammar into
+#: the owner ``kiro_crew.security.argv_floor_tar``; nothing new loads.
 PACKAGE_MODULE_CEILING = {
-    "mcp-core": 491,
-    "mcp-cron": 361,
-    "mcp-guide": 355,
-    "mcp-mate": 356,
+    "mcp-core": 493,
+    "mcp-cron": 363,
+    "mcp-guide": 357,
+    "mcp-mate": 358,
 }
 
 #: The modules that read the two live values in the spawn tools' descriptions. They are
