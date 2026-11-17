@@ -24,15 +24,16 @@ export const TOP_OVERLAY_ATTR = 'data-transcript-top-overlay'
 /** Space kept between the overlay's lower edge and the card's top, in px. */
 export const CLEARANCE_GAP_PX = 8
 
-/** The overlay's elements (the title row's root and the pinned-prompt card). */
-export function topOverlays(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(`[${TOP_OVERLAY_ATTR}], [data-testid="pinned-prompt"]`)]
+/** The overlay's elements (the title row's root and the pinned-prompt card),
+ *  in `scope` (one split-view pane, say) or the whole document. */
+export function topOverlays(scope: ParentNode = document): HTMLElement[] {
+  return [...scope.querySelectorAll<HTMLElement>(`[${TOP_OVERLAY_ATTR}], [data-testid="pinned-prompt"]`)]
 }
 
 /** The overlay's lowest edge on screen, or null when there is none. */
-function overlayBottom(): number | null {
+export function overlayBottom(scope: ParentNode = document): number | null {
   let bottom = -Infinity
-  for (const el of topOverlays()) {
+  for (const el of topOverlays(scope)) {
     // A banner set aside (visibility hidden) keeps its box but covers nothing.
     if (getComputedStyle(el).visibility === 'hidden') continue
     const r = el.getBoundingClientRect()
