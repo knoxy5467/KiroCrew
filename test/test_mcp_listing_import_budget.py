@@ -81,11 +81,14 @@ FORBIDDEN_BEFORE_THE_LIST = (
 #: root asks, reads the relay switch through ``remote_control.hosting`` (a stdlib-only
 #: leaf), since an unset ``tunnel.relay_enabled`` hosts only with a team key or a
 #: workload identity; the module count rose by that one file and nothing else loads.
+#: Raised by 1 again for all four: the ssh-to-self floor's choice of which here-document
+#: bodies are data lives in its own module, ``kiro_crew.security.argv_floor_ssh_heredoc``,
+#: which the ssh floor imports; the module count rose by that one file and nothing new loads.
 PACKAGE_MODULE_CEILING = {
-    "mcp-core": 491,
-    "mcp-cron": 361,
-    "mcp-guide": 355,
-    "mcp-mate": 356,
+    "mcp-core": 492,
+    "mcp-cron": 362,
+    "mcp-guide": 356,
+    "mcp-mate": 357,
 }
 
 #: The modules that read the two live values in the spawn tools' descriptions. They are
