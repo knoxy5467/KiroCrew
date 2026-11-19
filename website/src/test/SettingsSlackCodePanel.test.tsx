@@ -1537,15 +1537,16 @@ describe('Capability line under a saved toggle', () => {
 })
 
 
-/** The one sentence under the Slack tools switch, the same in both states. */
-const SLACK_MCP_SWITCH_SAFE = 'This switch only changes the app manifest, the setup text you copy into Slack. Once you save that text in Slack with this switch on, Slack adds a sign-in security setting that only Slack support can remove.'
+/** The muted line under the Slack tools switch while it is off. */
+const SLACK_MCP_SWITCH_SAFE = 'Turning this on changes nothing in Slack yet; you can turn it off here.'
+const SLACK_MCP_NO_CARD = 'Turn this switch off until the Slack card is on: the Slack card under Settings → Connections is turned off here, so nobody can connect a Slack account yet. To turn the card on, follow How to turn the Connections gallery back on, under What this adds to your Slack app above.'
 
-describe('Slack tools for your agent (Slack MCP) switch', () => {
+describe('Slack tools for your agents (Slack MCP) switch', () => {
   it('is hidden while Connections offers no Slack card and the switch is off', async () => {
     seed()
     await hydrated()
     await screen.findByRole('switch', { name: 'Code channels' })
-    expect(screen.queryByRole('switch', { name: 'Slack tools for your agent' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Slack tools for your agents' })).toBeNull()
     expect(screen.queryByTestId('slack-mcp-before')).toBeNull()
     expect(screen.queryByTestId('slack-mcp-switch-safe')).toBeNull()
   })
@@ -1553,15 +1554,28 @@ describe('Slack tools for your agent (Slack MCP) switch', () => {
   it('stays shown, with a note, when it is on but Connections offers no Slack card', async () => {
     const { save } = seed({ slack_mcp: true }, status({}, { features: ['slack_mcp'] }))
     await hydrated()
-    const toggle = await screen.findByRole('switch', { name: 'Slack tools for your agent' })
+    const toggle = await screen.findByRole('switch', { name: 'Slack tools for your agents' })
     await waitFor(() => expect(toggle).toBeChecked())
-    // What is wrong, then what to do about it: turn the cards back on, or
-    // turn this switch off.
-    expect(screen.getByTestId('slack-mcp-no-card')).toHaveTextContent('The Slack card under Settings → Connections is turned off here, so nobody can connect a Slack account yet. To use Slack tools, set connections_ui to true in config.json. Otherwise, turn this switch off before you save the manifest in Slack.')
-    // No card to point at: the box does not send the reader to one.
+    // What is wrong, then what to do about it, as the box's FIRST point, so
+    // there is one warning to read, not a line stacked on a box.
     const before = screen.getByTestId('slack-mcp-before')
-    expect(before).not.toHaveTextContent('Slack card')
-    expect(within(before).getByTestId('slack-mcp-switch-safe')).toHaveTextContent(SLACK_MCP_SWITCH_SAFE)
+    const points = within(before).getAllByRole('listitem')
+    expect(points[0]).toBe(within(before).getByTestId('slack-mcp-no-card'))
+    expect(points[0].textContent).toBe(SLACK_MCP_NO_CARD)
+    // What to do leads, paired with why; the disclosure it points at says why
+    // there is no card and links the guide, with no config file to edit by hand.
+    expect(points[0].textContent).toMatch(/^Turn this switch off until the Slack card is on:/)
+    expect(before).not.toHaveTextContent('connections_ui')
+    const noCardDetail = within(screen.getByTestId('slack-mcp-details')).getByTestId('slack-mcp-details-no-card')
+    expect(noCardDetail).toHaveTextContent("The Connections gallery is turned off on this install, so the Slack card isn't shown.")
+    expect(noCardDetail).not.toHaveTextContent(/config\.json|connections_ui/)
+    const guide = within(noCardDetail).getByRole('link', { name: 'How to turn the Connections gallery back on' })
+    expect(guide).toHaveAttribute('href', 'https://github.com/kirodotdev/KiroCrew/blob/main/src/kiro_crew/docs/connections.md')
+    expect(guide).toHaveAttribute('target', '_blank')
+    expect(guide).toHaveAttribute('rel', 'noopener noreferrer')
+    // No card to point at: the box does not send the reader to one.
+    expect(before).not.toHaveTextContent('on the Slack card')
+    expect(screen.queryByTestId('slack-mcp-switch-safe')).toBeNull()
     fireEvent.click(toggle)
     // Off: nothing at warning weight is left on the switch, only the muted line.
     expect(screen.queryByTestId('slack-mcp-before')).toBeNull()
@@ -1575,47 +1589,53 @@ describe('Slack tools for your agent (Slack MCP) switch', () => {
   it('says what turning it on commits to before it is on, then saves it', async () => {
     const { save } = seed({ slack_mcp_card: true })
     await hydrated()
-    const toggle = screen.getByRole('switch', { name: 'Slack tools for your agent' })
+    const toggle = screen.getByRole('switch', { name: 'Slack tools for your agents' })
     expect(toggle).not.toBeChecked()
     expect(screen.queryByTestId('slack-mcp-no-card')).toBeNull()
-    // Off: one muted sentence, switch first and Slack step second. It says
-    // which action is one-way (saving in Slack) and who can undo it, and
-    // nothing at warning weight sits on a switch that is off.
+    // Off: one muted note in the Agent sessions row's words. The switch reads
+    // as safe and reversible, and it says what turning it off leaves on the
+    // Slack app. Nothing one-way is said here: that belongs to the save step.
     expect(screen.queryByTestId('slack-mcp-before')).toBeNull()
     const offLine = screen.getByTestId('slack-mcp-switch-safe')
-    expect(offLine).toHaveTextContent(SLACK_MCP_SWITCH_SAFE)
     expect(offLine.textContent).toBe(SLACK_MCP_SWITCH_SAFE)
+    expect(offLine.textContent).toMatch(/^Turning this on changes nothing in Slack yet;/)
+    expect(offLine.textContent).not.toMatch(/Slack support|can't be undone|remove/)
     expect(offLine).toHaveClass('text-muted')
     expect(screen.getByTestId('slack-code-switches').querySelector('.text-warn')).toBeNull()
     // The row leads with what the person gets, in plain words; the manifest
     // terms wait in a disclosure, and the box around them names no "MCP server".
     const switches = screen.getByTestId('slack-code-switches')
-    expect(switches).toHaveTextContent('Let your agents search and read Slack as you. They see only what you can already see in Slack, private messages and DMs included')
-    expect(switches).toHaveTextContent('Nothing is read until a person connects their own Slack account.')
+    // The consent fact comes first, before what agents can read.
+    const desc = 'Nothing is read until someone connects their own Slack account. Then your agents can search and read Slack as that person: they see only what that person can already see, private messages and DMs included'
+    expect(switches).toHaveTextContent(desc)
+    expect((switches.textContent ?? '').indexOf('Nothing is read until')).toBeLessThan((switches.textContent ?? '').indexOf('private messages'))
     const details = screen.getByTestId('slack-mcp-details')
     expect(details.tagName).toBe('DETAILS')
     expect(details).not.toHaveAttribute('open')
     expect(within(details).getByText('What this adds to your Slack app').tagName).toBe('SUMMARY')
     expect(details).toHaveTextContent('18 read-only permissions')
+    // What turning it off later leaves on the Slack app lives here, not under the switch.
+    expect(details).toHaveTextContent('Whatever you already saved in Slack stays on the app until you edit it there')
+    expect(within(details).queryByTestId('slack-mcp-details-no-card')).toBeNull()
     const outsideDetails = (switches.textContent ?? '').replace(details.textContent ?? '', '')
     expect(outsideDetails).not.toMatch(/MCP server|user scopes|18 read-only|PKCE/)
 
     fireEvent.click(toggle)
     expect(screen.queryByRole('dialog')).toBeNull()
-    // On: the same sentence, now opening the warning box, with what else to
-    // know once the manifest is saved in Slack. One box, no heading to swap.
+    // On: the off note goes; the warning box says what to know before saving
+    // the manifest in Slack, under one heading.
+    expect(screen.queryByTestId('slack-mcp-switch-safe')).toBeNull()
     const before = screen.getByTestId('slack-mcp-before')
-    expect(screen.getAllByTestId('slack-mcp-switch-safe')).toHaveLength(1)
-    const safe = within(before).getByTestId('slack-mcp-switch-safe')
-    expect(safe.textContent).toBe(SLACK_MCP_SWITCH_SAFE)
-    expect(safe.compareDocumentPosition(within(before).getByRole('list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(before).toHaveTextContent('Before you save this manifest in Slack')
     const points = within(before).getAllByRole('listitem').map(li => li.textContent)
     expect(points).toEqual([
       // Each names its own action and says what to do.
       "Keep this Slack app to your own workspace: leave the app's Manage Distribution page in Slack alone. If you turn on public distribution there, Slack turns these tools off.",
       "Save this app's Client ID and Client secret on the Slack card under Settings → Connections. Both are on the app's Basic Information page in Slack. Each person then selects Connect on that card to link their own Slack account.",
-      'With that sign-in security setting on, Slack ends each sign-in after 30 days, so each person connects again about once a month.',
+      'On an app set up this way, Slack ends each sign-in after 30 days, so each person connects again about once a month.',
     ])
+    // Tested in a live Slack workspace: no "not yet tested" caveat.
+    expect(before).not.toHaveTextContent("haven't been tested")
     expect((screen.getByTestId('slack-code-switches').textContent ?? '').replace(details.textContent ?? '', '')).not.toMatch(/PKCE|MCP server/)
     fireEvent.click(saveBtn())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
@@ -1634,14 +1654,16 @@ describe('Slack tools for your agent (Slack MCP) switch', () => {
     expect(user).toHaveTextContent('channels:history')
     expect(user).not.toHaveTextContent('missing')
     expect(user).not.toHaveTextContent('+ ')
-    // The legacy scope the switch drops is shown leaving, struck through.
-    const dropped = within(user).getByText('− search:read')
-    expect(dropped.closest('span.line-through')).not.toBeNull()
+    // The legacy scope the switch drops is shown leaving, and says so in words.
+    const dropped = within(user).getByText('No longer requested: search:read')
+    expect(dropped.closest('span.line-through')).toBeNull()
+    expect(user).not.toHaveTextContent('− search:read')
     for (const line of MCP_SETTINGS) expect(settings).toHaveTextContent(line)
     // No Slack card here, so nobody could connect: the note says what the
     // status cannot see and does not urge the one-way save in Slack.
     const note = within(panel).getByTestId('slack-manifest-unconfirmable')
-    expect(note.textContent).toBe("This status doesn't cover Slack tools for your agent. Slack reports an app's bot permissions but not the user scopes and app settings listed here.")
+    // Its first words say which part is not checked, so it does not read as a second status.
+    expect(note.textContent).toBe("Not checked: whether the manifest with Slack tools is saved in Slack. Slack reports an app's bot permissions but not the user scopes and app settings listed here.")
     expect(within(panel).queryByTestId('slack-manifest-unconfirmable-save')).toBeNull()
     // No capability line: nothing runs for it.
     expect(screen.queryByTestId('slack-capability')).toBeNull()
@@ -1656,7 +1678,15 @@ describe('Slack tools for your agent (Slack MCP) switch', () => {
     // The pill says what was checked, since the reading does not cover this
     // switch's lines: no bare green "Up to date" above a note that says so.
     const pill = within(panel).getByTestId('slack-manifest-status')
-    expect(pill.textContent).toBe('Bot permissions up to date')
+    // It names only what the check read, and never asks for the save: no
+    // reading can tell whether that save already happened.
+    // One statement: what the check read, then the one step it cannot read, worded as done once.
+    // A status only, never a to-do: the one step the check can't read is in the note's step.
+    expect(pill.textContent).toBe('Slack bot permissions up to date')
+    expect(pill.textContent).not.toMatch(/save/i)
+    // It wraps instead of clipping on a narrow screen.
+    expect(pill).toHaveClass('whitespace-normal')
+    expect(pill).toHaveClass('max-w-full')
     // The note sits right under the pill, in place of a line that would
     // claim more than the reading covers, and before the technical lines.
     expect(panel).not.toHaveTextContent('Your installed app has every permission these switches need.')
@@ -1678,10 +1708,15 @@ describe('Slack tools for your agent (Slack MCP) switch', () => {
     const panel = await screen.findByTestId('slack-manifest-update', {}, CHAINED)
     await waitFor(() => expect(within(panel).getByTestId('slack-manifest-status')).toHaveAttribute('data-status', 'up_to_date'))
     const note = within(panel).getByTestId('slack-manifest-unconfirmable')
-    expect(note).toHaveTextContent("This status doesn't cover Slack tools for your agent.")
+    expect(note).toHaveTextContent('Not checked: whether the manifest with Slack tools is saved in Slack.')
     // The Slack card is offered, so the save step follows, named as the one-way step.
     const saveStep = within(note).getByTestId('slack-manifest-unconfirmable-save')
-    expect(saveStep.textContent).toBe("If you haven't saved this manifest in Slack since turning that switch on, copy it and save it on the app's App Manifest page. That save adds the sign-in security setting only Slack support can remove.")
+    // Worded as a step to do once, so it does not read as asked again on every visit.
+    // The one place that says what is permanent and what it costs: the bot is
+    // untouched and the switch stays reversible.
+    expect(saveStep.textContent).toBe("Do this once after turning that switch on: copy the manifest and save it on the app's App Manifest page. Saving turns on a sign-in safeguard (PKCE) in Slack for good. It doesn't affect the bot, and you can still turn Slack tools off here.")
+    // Nothing else on the page calls a step one-way.
+    expect(document.body.textContent).not.toMatch(/only Slack support can/)
     expect(within(panel).getByTestId('slack-manifest-events-footnote')).toHaveTextContent('Slack reports an app\'s permissions but not its event subscriptions')
   })
 
