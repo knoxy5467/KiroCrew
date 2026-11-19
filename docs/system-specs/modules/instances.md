@@ -1847,6 +1847,33 @@ own guard against a failed `accept()`, reconciled against the live socket. A lat
 `clear_late_marker_write`, which never deletes a credential and touches nothing
 when the pid record names another process.
 
+### Consumer 3: preserve the gateway mode on CLI restart
+
+`gateway-mode.json`, in the run-marker directory, records `{"headless": true}` or `{"headless": false}`
+for this data home's single gateway (`gateway.lock` owns that singleton).
+On a headless start, `GatewayOrchestrator.run` awaits `write_gateway_mode` after the signing key preflight and
+before starting any service or listener; failure aborts boot. On an ordinary start it writes the record on a
+tracked background task once the listener is up; failure logs one warning and startup continues, leaving a
+stale record that can only say headless. Every start overwrites the field,
+including a normal start after a headless one and the reverse. This JSON sidecar
+reuses the run-marker directory without changing the plain launcher, pid or
+start-token formats that installed clients read. The background discovery writer
+never writes it, so a late discovery write cannot restore an old mode.
+
+`cli_server_restart._restart` reads it before stopping the foreground gateway.
+Only `true` adds the fixed `--headless` flag to the detached replacement; no
+other launch flag comes from disk. An absent file or absent field is the legacy
+ordinary mode. A present non-object, malformed JSON, non-boolean field, or read
+error other than not-found refuses before stop or spawn. Stop, late marker
+cleanup and pruning leave the mode intact, so a retry after shutdown or a crash
+still preserves it; the next boot atomically replaces it.
+
+The gateway writes owner-only through `atomic_write` in the owner-only `run/`
+directory. The sandbox seals that directory read-only through its runtime-parent
+protection; agent file tools also deny it. The owner outside the sandbox and
+privileged host processes can change it. This is local owner state, not an
+independently authenticated claim: an owner who removes it chooses legacy mode.
+
 ### 12.1 The internal-API credential is keyed to one listener
 
 `<data-home>/run/gateway-<port>.secret` holds the internal-API credential of the

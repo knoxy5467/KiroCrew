@@ -2785,7 +2785,27 @@ specified compatibility change.
   instruction, so its grant does not expire unless the `yolo_duration` governance
   scope forbids that, and it is refused when its SEL audit fails (fail-closed);
   `gateway --approval yolo` takes the same grant for that launch (source `cli`), which
-  Slack and channel-linked dashboard turns ignore (`DashboardState.yolo_reaches`). The
+  Slack and channel-linked dashboard turns ignore (`DashboardState.yolo_reaches`).
+  `gateway --headless` (`dashboard/headless.py`) uses this same route table on
+  loopback: the address the boot binds is `headless.bind_address`, `127.0.0.1`
+  whatever an ordinary launch would bind, and no direct tailnet listener is started.
+  `--slack-only` selects the reduced server and cannot be combined with
+  `--headless`: the CLI refuses the pair before startup, and the orchestrator's
+  constructor refuses it for every other caller. The outermost middleware answers
+  404 `headless` for the dashboard shell, its PWA entries and the other explicit
+  resources in `DASHBOARD_RESOURCES`, and for a path that matches no route and that
+  `_is_spa_shell_request` would answer with the page shell. Shared public build
+  directories `/assets/`, `/fonts/` and `/vendor/` stay served with ordinary
+  authentication and file confinement unchanged. `/logo.png`, `/favicon.ico`,
+  `/static`, `/sprites/`, `/app-assets/` and `/feature-videos/` remain refused:
+  they can serve files outside the frontend build or require authentication on
+  an ordinary gateway. `spa_fallback` serves
+  no page shell on a headless gateway, so a 404 a route raises stays that 404. A
+  wrong method, an unmatched `/api/` or `/v1/` path and every other registered
+  route (local authorization, app routes and app-window pages included) go through the
+  normal chain. Known limit: the embed pages (`/embed/chat/*`, `/embed/sessions`,
+  `/embed/settings`) are routes inside the dashboard page, not routes the gateway
+  registers, so a headless gateway answers them 404 `headless`. The
   modules of `dashboard/server_runtime/` hold these responsibilities, one each:
   - `api_entrypoint` — `start_api_server`, the headless server's boot sequence;
   - `listener` — the port reservation and bind (`_reserve_dashboard_port`,
@@ -2798,7 +2818,10 @@ specified compatibility change.
   - `middleware_chain` — the tailnet trust and canonical-redirect inputs and the two
     chain installers (`_install_dashboard_middlewares`, `_install_api_middlewares`),
     with the layers only they use (the header layer, the SEL request audit, the SPA
-    fallback);
+    fallback). On a headless gateway the SPA fallback re-raises every handler's
+    `HTTPNotFound` without serving the dashboard shell, reading the typed
+    `HEADLESS_KEY` that `start_dashboard` sets alongside the headless middleware;
+    its `PendingEditBlocksSave` handling remains the same;
   - `security_middleware` — the barrier factories both chains share (deny-audit
     boundary, `Host` validation, CSRF), the dashboard's host canonical redirect
     factory, `audit_actor` and `_mixed_internal_api_paths`;
@@ -5489,6 +5512,8 @@ Binary changes without text hunks use a summary with a redacted filename without
 **Update and restart under running work**: `/api/update` answers `status: "deferred"` and `{"force": true}` confirms; `/api/restart` restarts after the same pause, drain and fence (it forces by default, as a click is the person's own act) and answers `409 work_in_flight` to `{"force": false}` while work is in flight. The dashboard asks once, in its client wrapper, and sends `force: true` only after the person confirms (see [slack-gateway](slack-gateway.md) → "One quiescence predicate").
 
 **Crew Members route owners**: `dashboard/handlers/members.py` is the facade every Crew Members route, the handlers package, the modules that import its gates and helpers (among them `agent_panel`, `agent_panel_dashboard`, `agent_panel_publish`, `agent_panel_read`, `member_dashboard`, `member_goals`, `teams`, `eventlog_hooks` and `agent_admin/crew_update`; the list is not exhaustive) and tests import and patch. It is a `_facade_mirror` facade over sibling `members_<role>.py` owners and keeps no code of its own: a patch of `members.<name>` reaches every owner that binds the name, and no owner imports the facade. Every owner logs under the facade's name. New work goes to the owner of its responsibility: `members_access.py` (the app-caller denial, the owner-read audit row, the late-bound SEL accessor and the names a slug resolves to), `members_roster.py` (`GET /api/members`, the member-log attribution its rows and the drawer's projections are served under, the roster's source vocabulary, recency and Bot's welcome fields), `members_thread.py` (`POST /api/members/{slug}/thread`: the DM thread's slot, binding, private-store pin, workspace and approval seed), `members_thread_turns.py` (the first welcome and fresh start), `members_drawer.py` (one member's projections, activity and briefing notes) and `members_rules.py` (the permanent rules read and write).
+
+**Crew API Public routes**: `dashboard/routes/crew_api.py` also registers `GET /v1/models` (`dashboard/crew_api_models.py`). It answers `{"object": "list", "data": [...]}` with one row per `model` id a turn can name: a Bot (a `config.agents` key that `members.is_dispatchable_member_name` passes, `crew.kind` `bot`) and an agent template (`agent_discovery.list_agents`, `crew.kind` `agent`); a Bot shadows a template of the same name, as it does when a turn resolves the name. Each row is `{"id", "object": "model", "owned_by": "crew", "crew": {"kind", "name", "description"}}`. The route is registered through `crew_api_owner.owner_route`, so the caller passes the owner gate before the catalog is read, every answer carries `X-Request-Id` and `Crew-API-Version`, and an error has the contract error body (`test_crew_api_models.py`).
 
 **Crew API Owner routes**: `dashboard/routes/crew_api.py` registers the Owner tier of the Crew API, `GET /v1/crew/owner/bots` today, and the dashboard's roster read (`api.members`) calls it. Each route is `crew_api_owner.owner_route` over the handler of an `/api/*` twin that stays registered, so a success body is the twin's byte for byte (`test_the_roster_is_the_same_on_both_routes`). The wrapper puts every caller, an app token included, through `require_owner_dashboard_request`, which refuses an app token `403 owner_only` and writes the denial to the SEL trail, so an Owner route is never wider than its twin. It returns `X-Request-Id` (the caller's when `req_`-shaped, else a new one) and `Crew-API-Version`, and rewrites a handler's flat error into `{"error": {"type", "code", "message", "param", "request_id"}}`. The `type` is `authentication_error` for a 401, `permission_error` for a 403 and `server_error` for a 5xx, the only statuses a route answers today; any other status gets `invalid_request_error` until the endpoint that answers it adds its row to `crew_api_errors`. Token auth answers a refusal on any `/v1/` path in the same contract body (`crew_api_errors`) as a 401 (`invalid_token` unless the refusal names its own code; every contract 401 carries `WWW-Authenticate: Bearer error="invalid_token"`), answers an app-scope refusal on an Owner path 403 `owner_only`, and leaves only the frozen `POST /v1/chat/completions` on its HTML 403, and the Bot prune gate's 503 keeps the dashboard's shape. The Vite dev server proxies `/v1/crew/` to the gateway like `/api`. A relay teammate is not the owner, so the Owner route refuses them `owner_only`; on that refusal `api.members` falls back to `/api/members`, which still serves a teammate the narrowed roster. The frontend's `flattenCrewApiError` turns that body back into the flat shape every dashboard error reader parses. `test/fixtures/crew_api_owner_openapi.json` describes every Owner route, and `test_crew_api_owner.py` fails when the registered routes, their bodies or their twins disagree with it. The Bot prune gate holds `/v1/crew/owner/bots` like `/api/members`.
 

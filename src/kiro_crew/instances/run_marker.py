@@ -57,6 +57,7 @@ Second consumer — port discovery:
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import sys
@@ -93,6 +94,41 @@ RUN_DIR_NAME = "run"
 #: The run dir a shell with no ``KIROCREW_HOME`` resolves, bound at import so the
 #: test floor can pin it. A gateway on another data home leaves its pointer here.
 _DEFAULT_RUN_DIR = Path.home() / CONFIG_DIR_NAME / RUN_DIR_NAME
+
+
+def write_gateway_mode(*, headless: bool) -> None:
+    """Publish the home's gateway mode; raises on a failed write.
+
+    The home has one gateway under ``gateway.lock``. Keep its mode across a
+    stop or crash, and overwrite it on EVERY boot, including ordinary boots: a
+    headless boot before it listens (a failure stops that boot), an ordinary
+    boot after its listener is up (a failure only warns).
+    This sidecar leaves the launcher, pid and start-token wire formats intact.
+    """
+    atomic_write(
+        _run_dir() / "gateway-mode.json",
+        json.dumps({"headless": headless}) + "\n",
+        mode=0o600,
+    )
+
+
+def read_gateway_headless() -> bool:
+    """Read the restart mode; only absent legacy data defaults to ordinary.
+
+    A present but damaged record raises rather than dropping ``--headless``.
+    The record supplies no argv: its only effect is to add that fixed flag.
+    """
+    try:
+        raw = read_bytes_with_retry(config_dir() / RUN_DIR_NAME / "gateway-mode.json")
+    except FileNotFoundError:
+        return False
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("gateway mode must be an object")
+    headless = data.get("headless", False)
+    if type(headless) is not bool:
+        raise ValueError("gateway headless mode must be a boolean")
+    return headless
 
 
 def pid_file_name(port: int) -> str:

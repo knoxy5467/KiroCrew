@@ -187,7 +187,9 @@ def _install_dashboard_middlewares(
         try:
             return await handler(request)  # type: ignore[operator]
         except web.HTTPNotFound:
-            if _is_spa_shell_request(request):
+            from kiro_crew.dashboard.headless import HEADLESS_KEY
+
+            if not request.app.get(HEADLESS_KEY, False) and _is_spa_shell_request(request):
                 return await handlers.index(request)
             raise
         except PendingEditBlocksSave as exc:
@@ -243,6 +245,7 @@ def _install_dashboard_middlewares(
         card_turn_arrival_middleware,
         card_turn_delegation_middleware,
     )
+    from kiro_crew.dashboard.headless import HEADLESS_KEY, api_only_middleware
     from kiro_crew.dashboard.redaction_audience import redaction_audience_middleware
 
     # Explicit middleware ordering — self-documenting and immune to future insertions
@@ -286,6 +289,8 @@ def _install_dashboard_middlewares(
         # The same for a relayed Crew in a browser tab (``kcr-<sid>.localhost``,
         # relay_viewer/browser_origin.py).
         _relay_origin_middleware(ssm_gate),
+        # Other web origins decide their own requests before the dashboard filter.
+        *([api_only_middleware] if app.get(HEADLESS_KEY, False) else []),
         host_canonical_redirect,
         host_validation_middleware,
         # Compressed request bodies are refused outright (415): the hardened
