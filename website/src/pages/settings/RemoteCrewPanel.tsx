@@ -179,6 +179,9 @@ export function RemoteCrewPanel() {
   const [identityStartUrl, setIdentityStartUrl] = useState(() => identityDraft?.start_url ?? readCompanySignIn().startUrl)
   const [identityRegion, setIdentityRegion] = useState(() => identityDraft?.region ?? readCompanySignIn().region)
   const [subnetId, setSubnetId] = useState(launchDraft?.subnet_id ?? '')
+  // An offered EC2 instance type picked instead of a tier; '' = the tier. Kept
+  // in the held draft with the subnet, so a hand-off to the agent keeps it.
+  const [customType, setCustomType] = useState(launchDraft?.instance_type ?? '')
   const identityTouched = useRef(identityDraft !== null)
   // Render-visible twin of the ref: an explicit choice must re-render the
   // Launch gate even when it re-selects the already-checked default.
@@ -195,10 +198,14 @@ export function RemoteCrewPanel() {
   // Only a sign-in choice the reader made is kept: the inherited preselection
   // is read again on the next visit anyway.
   const currentLaunchDraft = useMemo<CrewLaunchDraft | null>(
-    () => (subnetId || identityChosen
-      ? { subnet_id: subnetId, identity: identityChosen ? { mode: identityMode, start_url: identityStartUrl, region: identityRegion } : null }
+    () => (subnetId || identityChosen || customType
+      ? {
+          subnet_id: subnetId,
+          identity: identityChosen ? { mode: identityMode, start_url: identityStartUrl, region: identityRegion } : null,
+          ...(customType ? { instance_type: customType } : {}),
+        }
       : null),
-    [subnetId, identityChosen, identityMode, identityStartUrl, identityRegion],
+    [subnetId, identityChosen, identityMode, identityStartUrl, identityRegion, customType],
   )
   // Held on every edit, like the add form, so every exit keeps it.
   useEffect(() => { dispatch(setCrewLaunchDraft(currentLaunchDraft)) }, [dispatch, currentLaunchDraft])
@@ -860,7 +867,7 @@ export function RemoteCrewPanel() {
   // registered provisioner's form owns its own inputs, and the core cannot read
   // them. The built-in call site passes the panel's own profile/region/size.
   const launchMutation = useMutation({
-    mutationFn: (body: { provider_id?: string; profile: string; region: string; size_key: string; subnet_id?: string }) =>
+    mutationFn: (body: { provider_id?: string; profile: string; region: string; size_key: string; subnet_id?: string; instance_type?: string }) =>
       api.cloudLaunch(body),
     onMutate: () => { setActionErr(null); setSubnetErr(null) },
     onSuccess: job => {
@@ -999,6 +1006,7 @@ export function RemoteCrewPanel() {
     region: region.trim(),
     size_key: sizeKey,
     ...(subnetId.trim() ? { subnet_id: subnetId.trim() } : {}),
+    ...(customType ? { instance_type: customType } : {}),
     ...loginTargetBody,
   }
   const builtinLaunchKey = launchGuardKey(builtinLaunchBody)
@@ -1237,7 +1245,7 @@ export function RemoteCrewPanel() {
         />
 
         <LaunchFormCard
-          region={region} sizeKey={sizeKey} setSizeKey={setSizeKey} showMoreSizes={showMoreSizes} setShowMoreSizes={setShowMoreSizes}
+          profile={profile} region={region} customType={customType} setCustomType={setCustomType} sizeKey={sizeKey} setSizeKey={setSizeKey} showMoreSizes={showMoreSizes} setShowMoreSizes={setShowMoreSizes}
           subnetId={subnetId} setSubnetId={v => { setSubnetId(v); setSubnetErr(null) }} subnetErr={subnetErr} identityQuery={identityQuery} identityChosen={identityChosen}
           identityUnknownCause={identityUnknownCause} identityRadioShown={identityRadioShown} identityMode={identityMode}
           identityStartUrl={identityStartUrl} identityStartUrlOk={identityStartUrlOk} identityRegion={identityRegion}

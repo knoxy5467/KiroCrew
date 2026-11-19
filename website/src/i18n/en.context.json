@@ -1487,6 +1487,8 @@
     "components.canvas.hue": "Accessible name of the slider for the colour's hue (its position around the colour wheel) in the canvas editor's custom colour picker.",
     "components.canvas.swatch_ice": "Name of a very pale blue-green colour in the canvas editor's colour palette, read out and shown as a tooltip; the colour of ice, not frozen water itself.",
     "components.canvas.swatch_red": "Name of the red colour in the canvas editor's colour palette, read out and shown as a tooltip.",
-    "components.canvas.swatch_sky": "Name of a pale sky-blue colour in the canvas editor's colour palette, read out and shown as a tooltip."
+    "components.canvas.swatch_sky": "Name of a pale sky-blue colour in the canvas editor's colour palette, read out and shown as a tooltip.",
+    "pages.settings.remoteCrewPanel.custom_type_cpu_arm": "CPU family of an EC2 instance type in the Remote Crew launch form's custom instance type list (the arm64 / Graviton architecture). A processor family name; keep it as a short name, do not translate.",
+    "pages.settings.remoteCrewPanel.custom_type_cpu_x86": "CPU family of an EC2 instance type in the Remote Crew launch form's custom instance type list (the x86_64 architecture, made by Intel or AMD). Company names joined by a slash; keep them as written."
   }
 }
