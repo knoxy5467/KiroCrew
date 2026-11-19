@@ -34,8 +34,9 @@ def _declared(app: str, name: str) -> Any:
 
 
 @pytest.fixture(autouse=True)
-def _world(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+def _world(_floor_monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     """Two first-party apps, each with one agent and one declared tool, both enabled."""
+    monkeypatch = _floor_monkeypatch
     state: dict[str, Any] = {
         "tools": [
             _declared(_APP, _TOOL),
