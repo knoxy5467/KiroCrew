@@ -1,6 +1,4 @@
-"""The send path: ``POST /api/chat`` and the steer-or-queue decision a busy slot's
-human send asks for.
-"""
+"""The send path: ``POST /api/chat``."""
 
 from __future__ import annotations
 
@@ -20,7 +18,6 @@ if TYPE_CHECKING:
         CHAT_BANNER_META_KEY,
         HUMAN_TURN_META_KEY,
         RESERVED_ROW_META_KEYS,
-        STEER_AUTO,
         STEER_REQUEUED,
         STEER_STEERED,
         TURN_ACTOR_META_KEY,
@@ -56,6 +53,7 @@ if TYPE_CHECKING:
         crew_steer_discarded,
         cron_creator_admission,
         cron_slot_creator,
+        decided_message_handling,
         deny_app_session_control,
         drained_to_thread,
         effective_session_key,
@@ -93,6 +91,7 @@ if TYPE_CHECKING:
         spawn_guarded_turn,
         start_queue_persist,
         steer_into_running_turn,
+        steer_is_auto,
         string_field_error,
         subagents_hold_user_messages,
         teardown_hold_active,
@@ -160,69 +159,6 @@ async def _send_harness_command(message: str, state: DashboardState, slot: _Chat
     key = effective_session_key(slot)
     forwarded = await _forwards_harness_command(state, key, first_word, cc_provider=cc_provider)
     return first_word if forwarded else ""
-
-
-def steer_is_auto(value: object) -> bool:
-    """Whether a send's ``steer`` flag asks Jev to choose the path.
-
-    Only the exact string, case- and space-insensitively. A boolean ``True`` is a
-    MANUAL steer and must never read as auto: that flag is what every existing
-    client sends, and reading it as a request to decide would put an oracle on a
-    path the sender already answered.
-    """
-    return isinstance(value, str) and value.strip().lower() == STEER_AUTO
-
-
-async def decided_message_handling(slot: Any, message: str) -> tuple[bool, dict | None]:
-    """Ask ``message.steer`` whether *message* queues instead of steering.
-
-    Returns ``(queues, record)``: whether to take the QUEUE path, and the decision
-    row to stamp on the persisted user row (``None`` when nothing was decided, or
-    when the row itself was refused).
-
-    A BOOLEAN rather than the point's choice string, so the caller holds no copy of
-    that vocabulary and cannot drift from it: every refusal -- the seam off, the
-    session unsampled, a timeout, an answer outside the two options, a failed
-    import -- is ``False``, which is the steer path a manual Steer and the
-    composer's default have always taken.
-
-    Called for a send the dashboard's own human made while a turn is running, and
-    nowhere else (the busy branch's ``_person_send`` conjunct): an app token, an
-    integration or a cron has nobody watching the reply, and every such send
-    already falls through to the fail-closed queue; an agent-origin send takes the
-    manual steer path as a non-person steer. Consent and sampling are the
-    seam's own gates, re-checked inside ``decide``.
-
-    Never raises except cancellation. The seam may cost an observation and must
-    never cost a send.
-    """
-    try:
-        # Imported HERE, not at module scope: this module is on the gateway's boot
-        # path and the decisions package is optional, off by default, and pulls the
-        # config loader in behind it.
-        from kiro_crew.decisions.points import message_steer
-
-        session_key = effective_session_key(slot)
-        decided = await message_steer.steer_or_queue(
-            message,
-            session_key=session_key,
-            # The live list, sliced and read off the loop by the point; nothing is
-            # written back.
-            rows=getattr(slot, "messages", ()) or (),
-        )
-        if decided is None:
-            return False, None
-        # The row is written BEFORE the path is taken, and the receipt is stamped
-        # only when it landed: the strip's thumbs POST this turn id, so a receipt
-        # from a row `append` refused would invite a verdict about a decision the
-        # log does not hold. Off the loop -- the append locks a file.
-        record = await asyncio.to_thread(message_steer.record_outcome, session_key, decided)
-        return decided.get("choice") == message_steer.CHOICE_QUEUE, record
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        logger.debug("message.steer: taking the shipped default", exc_info=True)
-        return False, None
 
 
 def _send_id_of(user_meta: dict | None) -> str:
@@ -386,7 +322,12 @@ async def _api_chat_send(request: web.Request) -> web.StreamResponse:
     """The send itself; :func:`api_chat` adds the Crew Mode worker steer record."""
     # Imported here: this module's bodies run in the chat_handlers namespace.
     from kiro_crew.dashboard import card_send, channel_prompt, redaction_audience
+    from kiro_crew.dashboard.chat_delivery import COMMANDS_OFF_META_KEY as _COMMANDS_OFF
+    from kiro_crew.dashboard.waiting_on_you_events import answer_meta as _wy_meta
 
+    # A waiting-on-you answer is an agent-written option label or the owner's reply to
+    # an ask, so it reaches the model as text and its first word is never a command.
+    _answer_commands_off = bool(_wy_meta(request))
     _timing_t0 = turn_timing.now()
     state: DashboardState = request.app["state"]
     body, body_err = await read_bounded_json(request, max_bytes=None)
@@ -1292,6 +1233,8 @@ async def _api_chat_send(request: web.Request) -> web.StreamResponse:
             quote=quote_meta(user_meta).get("quote"),
             banner=banner,
             knowledge=knowledge_meta(user_meta),
+            waiting_on_you=_wy_meta(request),
+            commands_off=_answer_commands_off,
             # The receipt travels whichever way the send went, including the one
             # case where the two disagree: `auto` answered steer and the steer was
             # UNAVAILABLE, so this path runs with a record saying steer. That is the
@@ -1394,6 +1337,9 @@ async def _api_chat_send(request: web.Request) -> web.StreamResponse:
         _hold_meta.update(quote_meta(user_meta))
         _hold_knowledge = knowledge_meta(user_meta)
         _hold_meta.update(_hold_knowledge)
+        _hold_meta.update(_wy_meta(request))
+        if _answer_commands_off:
+            _hold_meta[_COMMANDS_OFF] = True
         if banner:
             _hold_meta[CHAT_BANNER_META_KEY] = banner
         if request_app or cron_creator or _agent_origin:
@@ -1659,7 +1605,7 @@ async def _api_chat_send(request: web.Request) -> web.StreamResponse:
         # reply so every pane sees the user row in order, independently of when the
         # HTTP receipt arrives. sendId/mid reconcile an existing optimistic bubble;
         # callers without a correlation id keep their existing delivery contract.
-        _user_row_meta = _redact_meta(user_meta) if user_meta else {}
+        _user_row_meta = {**(_redact_meta(user_meta) if user_meta else {}), **_wy_meta(request)}
         if (
             user_meta
             and _person_send
@@ -1847,6 +1793,8 @@ async def _api_chat_send(request: web.Request) -> web.StreamResponse:
             # Nor do they inherit an auto-approval: the turn's tool calls prompt
             # as untrusted even in a thread that trusts (RFC section 3.6).
             _turn_kwargs["_card_origin"] = True
+        if _answer_commands_off:
+            _turn_kwargs["_commands_off"] = True
         if request_app:
             _turn_kwargs["_turn_actor"] = "app"
         elif cron_creator:

@@ -39,6 +39,8 @@ vi.mock('../components/ErrorNotice', () => ({ default: () => null }))
 vi.mock('../components/KiroSignInPrompt', () => ({ default: () => null }))
 vi.mock('../components/FollowUpCard', () => ({ default: (p: Captured) => { seen.followUp = p; return null } }))
 vi.mock('../components/PendingQuestionCard', () => ({ default: () => null }))
+vi.mock('../components/waitingOnYou/LazyWaitingOnYouStack', () => ({ default: (p: Captured) => { seen.waitingOnYou = p; return null } }))
+vi.mock('../utils/composerRestore', () => ({ restoreToComposer: vi.fn() }))
 vi.mock('../components/FlyingQuote', () => ({ default: () => null }))
 vi.mock('../components/QueueStack', () => ({ default: () => null, SubagentDeliveryProgress: () => null }))
 vi.mock('../components/MemoryModeChip', () => ({ MemoryModeChip: () => null }))
@@ -63,6 +65,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ComposerDockView from './chat/page/ComposerDockView'
 import { dismissFollowupItem } from '../store/chatSlice'
 import { i18nT } from '../i18n/t'
+import { restoreToComposer } from '../utils/composerRestore'
 
 type DockProps = Parameters<typeof ComposerDockView>[0]
 
@@ -80,7 +83,12 @@ function dockProps(over: Partial<DockProps> = {}): DockProps {
   } as DockProps
 }
 
-beforeEach(() => { for (const k of Object.keys(seen)) seen[k] = null; runsHere.value = true; realModelPicker.on = false })
+beforeEach(() => {
+  for (const k of Object.keys(seen)) seen[k] = null
+  runsHere.value = true
+  realModelPicker.on = false
+  vi.mocked(restoreToComposer).mockClear()
+})
 
 describe('ComposerDockView', () => {
   it.each([
@@ -109,6 +117,19 @@ describe('ComposerDockView', () => {
     expect(inject).toHaveBeenCalledWith(picked)
     act(() => { (seen.knowledge!.onSkip as () => void)() })
     expect(clearResults).toHaveBeenCalled()
+  })
+
+  it('restores a delayed waiting-card answer to its originating slot after a switch', () => {
+    const activeComposerInsert = vi.fn()
+    const slotAProps = { ...dockProps(), returnToComposer: activeComposerInsert }
+    const view = render(<ComposerDockView {...slotAProps} />)
+    const restoreFromSlotA = seen.waitingOnYou!.onReturnToComposer as (text: string) => void
+
+    view.rerender(<ComposerDockView {...dockProps({ activeSlot: 'slot-b', currentSlot: { key: 'slot-b' } as never })} />)
+    act(() => { restoreFromSlotA('I posted it') })
+
+    expect(restoreToComposer).toHaveBeenCalledWith('slot-a', 'I posted it')
+    expect(activeComposerInsert).not.toHaveBeenCalled()
   })
 
   it('skips one follow-up item on its own card', () => {
