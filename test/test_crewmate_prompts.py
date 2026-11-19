@@ -306,6 +306,20 @@ def test_the_chip_guidance_offers_only_what_the_mate_can_do() -> None:
         assert word in prompt.split("no internal word:", 1)[1], word
 
 
+def test_the_bot_speaks_as_one_bot_and_owns_its_workers_work() -> None:
+    """To the user there is one Bot: its workers are part of it, so it never says it
+    cannot do a task, and no message names its inner parts."""
+    words = " ".join(_conductor_prompt().split())
+    assert 'From the user\'s perspective, you are a single "bot"--that is all they know.' in words
+    assert "any work performed by a worker is also work performed by you." in words
+    assert '"I will handle this and report back to you"' in words
+    # The promise covers work a worker can do; a blocked task is still said plainly.
+    assert "This is about work a worker can do. When a rule blocks a task" in words
+    tail = words.split("Nothing else you write to the user says", 1)[1]
+    for word in ("worker", "session", "dispatch"):
+        assert word in tail.split(".", 1)[0], word
+
+
 def test_no_piece_carries_an_example_chip_with_jargon() -> None:
     """An example [OPTIONS:] line in a prompt is copied verbatim by the model."""
     offenders = []
