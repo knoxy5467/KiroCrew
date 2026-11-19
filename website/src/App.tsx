@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, useSyncExternalStore, createContext, lazy, memo, Suspense, type ReactNode } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { createPortal } from 'react-dom'
 import { useAppSelector, useAppDispatch } from './store'
 import { setUpdateProgress } from './store/dashboardSlice'
 // Side-effect: registers every built-in surface in the registry, ahead of every
@@ -11,7 +12,8 @@ import { GuideProvider } from './guide/GuideContext'
 import { metricColor } from './utils/metricColor'
 import { railWidthFor } from './hooks/useRailWidth'
 import { FOCUS_INSET } from './hooks/useFocusMode'
-import { OVERLAY_Z_MAX, THEME_DECOR_BEHIND_SLOT_ID, THEME_DECOR_SLOT_ID, registerThemeDecorBehindSlot, registerThemeDecorSlot } from './lib/themeDecorLayer'
+import { OVERLAY_Z_MAX, THEME_DECOR_BEHIND_SLOT_ID, THEME_DECOR_SLOT_ID, registerThemeDecorBehindSlot, registerThemeDecorSlot, useThemeDecorSlot } from './lib/themeDecorLayer'
+import { useThemeDecorKeepClear } from './lib/themeDecorKeepClear'
 import { ZoomProvider } from './hooks/ZoomProvider'
 import { api } from './api/client'
 import { MetricsCard } from './shell/topbar/metricsReadout'
@@ -448,6 +450,15 @@ export default function App() {
     useCallback((onChange: () => void) => subscribeExperience(colorTheme, onChange), [colorTheme]),
     () => readExperience(colorTheme, REGISTERED_OVERLAYS_PACK).overlays,
   )
+  const decorSlot = useThemeDecorSlot()
+  useThemeDecorKeepClear(decorSlot)
+  const registeredOverlays = overlaysOn && activeInstanceId === null && branding?.overlays?.length
+    ? branding.overlays.map((Overlay, i) => (
+      <ErrorBoundary key={`${colorTheme}:${i}`} scope={`theme-overlay:${i}`} fallback={null}>
+        <Overlay />
+      </ErrorBoundary>
+    ))
+    : null
 
   /**
    * Phone chat page: the main navigation as a 72px icon rail.
@@ -1071,15 +1082,15 @@ export default function App() {
     <GlobalChatSearchDialog />
     {/* Theme decoration: decorative overlays (widgets, transitions)
         contributed by the active theme's branding. Absent unless a registered
-        theme declares them, and while the user has turned that theme's
-        Overlays part off. Each overlay is isolated in its own
+        theme declares them, while the user has turned that theme's Overlays
+        part off, and while a remote Crew is shown: they belong to THIS
+        dashboard's theme, and the remote pane draws its own. They portal into
+        the shell's decor slot like a pack's overlays, so the top bar outranks
+        them and the composer stays uncovered (lib/themeDecorKeepClear.ts);
+        inline only where no shell exists. Each overlay is isolated in its own
         ErrorBoundary (fallback=null) so a throwing overlay disables only itself,
         not the shell or its siblings. */}
-    {overlaysOn && branding?.overlays?.map((Overlay, i) => (
-      <ErrorBoundary key={`${colorTheme}:${i}`} scope={`theme-overlay:${i}`} fallback={null}>
-        <Overlay />
-      </ErrorBoundary>
-    ))}
+    {registeredOverlays && (decorSlot ? createPortal(registeredOverlays, decorSlot) : registeredOverlays)}
     {(isPopout || isEmbed) && <Lightbox />}
     </ZoomProvider>
   )

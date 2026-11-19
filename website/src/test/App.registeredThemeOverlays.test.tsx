@@ -3,7 +3,7 @@
  * turns that theme's Overlays part off (themeConsent.ts REGISTERED_OVERLAYS_PACK).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
 const themeState = {
@@ -40,6 +40,7 @@ import { renderWithProviders } from './helpers'
 import App from '../App'
 import { registerThemeBranding } from '../themeBranding'
 import { saveExperienceChoice } from '../utils/themeConsent'
+import { setActiveId } from '../store/instancesSlice'
 
 registerThemeBranding({ 'registered-overlay-app': { overlays: [() => <div data-testid="registered-overlay" />] } })
 
@@ -56,5 +57,20 @@ describe("App – a registered theme's overlays", () => {
       saveExperienceChoice('registered-overlay-app', { overlays: false }, null)
     })
     expect(screen.queryByTestId('registered-overlay')).toBeNull()
+  })
+
+  it("paint in the shell's decor slot, under the top bar and clipped around the composer", async () => {
+    renderWithProviders(<App />, { route: '/chat' })
+    const overlay = await screen.findByTestId('registered-overlay')
+    await waitFor(() => expect(overlay.parentElement).toBe(screen.getByTestId('theme-decor-slot')))
+  })
+
+  it("unmount while a remote Crew is shown, since they follow this dashboard's theme", async () => {
+    const { store } = renderWithProviders(<App />, { route: '/chat' })
+    expect(await screen.findByTestId('registered-overlay')).toBeInTheDocument()
+    act(() => { store.dispatch(setActiveId('cd-1')) })
+    expect(screen.queryByTestId('registered-overlay')).toBeNull()
+    act(() => { store.dispatch(setActiveId(null)) })
+    expect(await screen.findByTestId('registered-overlay')).toBeInTheDocument()
   })
 })
