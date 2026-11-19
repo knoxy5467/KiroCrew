@@ -1485,6 +1485,11 @@
     "components.canvas.hue": "Accessible name of the slider for the colour's hue (its position around the colour wheel) in the canvas editor's custom colour picker.",
     "components.canvas.swatch_ice": "Name of a very pale blue-green colour in the canvas editor's colour palette, read out and shown as a tooltip; the colour of ice, not frozen water itself.",
     "components.canvas.swatch_red": "Name of the red colour in the canvas editor's colour palette, read out and shown as a tooltip.",
-    "components.canvas.swatch_sky": "Name of a pale sky-blue colour in the canvas editor's colour palette, read out and shown as a tooltip."
+    "components.canvas.swatch_sky": "Name of a pale sky-blue colour in the canvas editor's colour palette, read out and shown as a tooltip.",
+    "components.queueStack.discard_all_queued_messages": "Tooltip and screen-reader name of the icon button on the collapsed stack of queued chat messages that removes every queued message at once. An imperative verb phrase; discard means throw away without sending.",
+    "components.queueStack.discard_all_title_one": "Title of the dialog that asks before every queued chat message is removed without being sent (\"Discard 1 queued message?\"). A yes/no question; the count is the number of messages. Singular form.",
+    "components.queueStack.discard_all_title_other": "Title of the dialog that asks before every queued chat message is removed without being sent (\"Discard 3 queued messages?\"). A yes/no question; the count is the number of messages. Plural form.",
+    "components.queueStack.discard_all_body": "Body of the dialog that asks before every queued chat message is removed: the messages are not sent, and their text is not put back in the chat's input box.",
+    "components.queueStack.discard_all_confirm": "Confirm button of the dialog that removes every queued chat message without sending it. An imperative verb: throw them all away."
   }
 }

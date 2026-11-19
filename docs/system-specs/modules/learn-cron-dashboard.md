@@ -3816,6 +3816,24 @@ longer matches the mark, or that has none, shows the whole text. The mark has it
 own key because the drain copies entry meta onto the user row, and a row's
 `meta.knowledge` draws the knowledge chip from the full record.
 
+**Discard all queued messages.** With two or more cards, the collapsed
+`QueueStack` shows a Discard all button beside the "N queued" count. The button
+is shown only when the host passes `onCancelAll`. `ChatPage` and `ChatPane` pass
+it. `SideChat`, `ChatEmbed` and the crew chat window do not. The button opens a
+`useConfirm` dialog that names the count. The ids are read when the user presses
+the button, so a card queued while the dialog is open stays queued. A card whose
+action is in flight is left out, and the button is disabled when every card is in
+flight. On confirm, `useQueuedMessageActions.onCancelAll` cancels each card that
+is still shown and not in flight. It sends the per-entry
+`DELETE /api/chat/slots/{slot}/queue/{queue_id}`, and only after that succeeds
+does it remove the card from the store and drop its `queuedSendStash` record. A
+refused or lost request leaves the card shown and still queued, because the
+gateway still holds that entry. Each entry keeps the cancel notice and hold
+release of a single cancel. There is no bulk endpoint. Unlike a single cancel,
+Discard all puts no text back in the composer, and so it does not remove a card
+before the server answers. The expanded stack has no Discard all, because each
+of its cards has its own cancel.
+
 **An open queue editor holds the queue.** Opening a card's editor posts
 `{"editing": true}` to `/api/chat/slots/{slot}/queue/{queue_id}/editing`, which
 stamps the in-memory entry with `_edit_hold_until` (`queue_edit_hold`, 90 s,
