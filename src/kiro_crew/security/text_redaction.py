@@ -277,9 +277,9 @@ def _word_start(buf: str, cut: int) -> int:
     Their hold is a fixed tail, so it can land on a non-class character inside a
     word (``?data=!`` in a URL) and commit half of something a later pass reads
     whole. A word longer than ``_STREAM_HOLDBACK_MAX`` keeps the class-run snap,
-    so the hold stays bounded.
+    so the hold stays bounded. Where a word starts: ``compat.word_start``.
     """
-    start = _token_start(buf, cut)
+    start = _submodule(_SEAM).word_start(buf, cut)
     if cut - start <= _STREAM_HOLDBACK_MAX:
         return start
     return _snap_back(buf, cut)
