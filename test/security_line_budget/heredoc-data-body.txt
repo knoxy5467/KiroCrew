@@ -1,0 +1,7 @@
++74
+The self-subcommand floors (restart, update, gateway restart, cloud, skills
+authority-retire) read a view where each heredoc body that nothing runs is blanked:
+a body bash expands nothing in, fed to cat, tee, or a bare python - whose program
+names no way to reach a shell. A body a shell or interpreter runs, one the outer
+shell expands, and any command line with a pipe, group, substitution or lone & keep
+the read they had (#39663).

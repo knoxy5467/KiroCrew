@@ -1139,6 +1139,79 @@ def _self_program_index(tokens: "list[str]", i: int, scan: "_SelfModuleScan") ->
     return None
 
 
+#: Programs that only store or print a heredoc body: no word of it runs.
+_HEREDOC_DATA_PROGRAMS = frozenset({"cat", "tee"})
+
+
+#: Words in a Python program that can hand text to a shell or run code built from text.
+#: A body naming one is read as before, since a backtick in it may reach a shell.
+#: shortcut: a name-based list, so a spawn path missing here reads the body as data;
+#: extend it when a new one is found.
+_PYTHON_SPAWN_WORDS = frozenset(
+    "os posix nt pty ctypes subprocess multiprocessing asyncio pydoc webbrowser eval exec"
+    " compile getattr __import__ builtins __builtins__ importlib runpy system popen spawn"
+    " pipepager sh plumbum".split()
+)
+
+
+def _python_body_is_data(body: str) -> bool:
+    """True if a Python program on stdin names no way to reach a shell or run text.
+
+    Python has no backtick or bare-command syntax, so such a program runs none of
+    the shell words written in it (``write_text("... `kirocrew cloud launch` ...")``).
+    """
+    words = "".join(ch if ch.isalnum() or ch == "_" else " " for ch in body).split()
+    return not any(word in _PYTHON_SPAWN_WORDS for word in words)
+
+
+def _heredoc_data_view(text_lower: str) -> str:
+    """*text_lower* with each heredoc body that no shell or program runs blanked out.
+
+    A body is data when bash expands nothing in it (a quoted tag, or no ``$``,
+    backtick or backslash in it) and its command is ``cat`` / ``tee`` or a bare
+    ``python [-]`` whose program cannot shell out (:func:`_python_body_is_data`).
+    Every other body is kept, so ``bash <<'EOF'``, ``perl <<'EOF'`` and
+    ``python3 script.py <<'EOF'`` are read as before. Nothing is blanked when the
+    text outside the bodies has a pipe, a group, a substitution or a lone ``&``,
+    because each can carry the body to a shell (``cat <<'EOF' | sh``,
+    ``bash -c "$(cat <<'EOF' ...)"``, ``cat > >(bash) <<'EOF'``, ``>&3``).
+    Read on the text as typed, before continuations are joined, as bash reads it.
+    """
+    if "<<" not in text_lower:
+        return text_lower
+    from .shell_commands import read_commands
+
+    commands = read_commands(text_lower, heredocs=True)
+    docs = sorted((doc.start, doc.end) for cmd in commands for doc in cmd.heredocs)
+    if not docs:
+        return text_lower
+    outside, pos = [], 0
+    for start, end in docs:
+        outside.append(text_lower[pos:start])
+        pos = max(pos, end)
+    outside.append(text_lower[pos:])
+    rest = "".join(outside)
+    if any(ch in rest for ch in "|(){}`") or "&" in rest.replace("&&", ""):
+        return text_lower
+    view = text_lower
+    for cmd in commands:
+        argv = [word.raw for word in cmd.argv]
+        if not argv or cmd.separator.startswith("|"):
+            continue
+        program = _shell_normalizer._program_basename(argv[0])
+        python = _PYTHON_PROGRAM_RE.match(program) is not None and argv[1:] in ([], ["-"])
+        if program not in _HEREDOC_DATA_PROGRAMS and not python:
+            continue
+        for doc in cmd.heredocs:
+            if not doc.quoted and any(ch in doc.body for ch in "$`\\"):
+                continue
+            if python and not _python_body_is_data(doc.body):
+                continue
+            blank = "".join(ch if ch == "\n" else " " for ch in doc.body)
+            view = view[: doc.start] + blank + view[doc.end :]
+    return view
+
+
 def _matches_self_subcommand(text_lower: str, spec: "tuple[object, ...]") -> bool:
     """True if the product CLI is invoked with leading operand words *spec*.
 
@@ -1149,7 +1222,8 @@ def _matches_self_subcommand(text_lower: str, spec: "tuple[object, ...]") -> boo
     """
     if not _self_floor_can_fire(text_lower):
         return False
-    for tokens in _self_token_frames(_shell_join_continuations(text_lower)):
+    view = _shell_join_continuations(_heredoc_data_view(text_lower))
+    for tokens in _self_token_frames(view):
         programs = _argv_programs(tokens)
         # Once per FRAME, not once per token, to keep the floor linear in token count.
         scan = _self_module_flag_scan(tokens)
